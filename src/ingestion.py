@@ -1,7 +1,7 @@
 import pdfplumber
 import pytesseract
 from pdf2image import convert_from_path
-from typing import List
+from typing import Dict, List, Tuple
 
 
 def extract_text_from_file(path: str, ocr_threshold_chars: int = 20) -> str:
@@ -68,17 +68,18 @@ def _ocr_pages(path: str, page_indices: List[int], dpi: int = 200) -> dict:
     return results
 
 
-def extract_text_from_multiple(paths: List[str]) -> dict:
+def extract_text_from_multiple(files: List[Tuple[str, str]]) -> Tuple[Dict[str, str], Dict[str, str]]:
     """
     Extract text from multiple PDF files.
-    Returns a dict: { filename: extracted_text }
-    Skips files that fail and reports them separately.
+
+    `files` is a list of (display_name, path) pairs, so results and errors are
+    keyed by the user's original filename rather than a temp-file name.
+    Returns ({filename: extracted_text}, {filename: error_message}).
     """
     results = {}
     errors = {}
 
-    for path in paths:
-        filename = path.split("/")[-1]
+    for filename, path in files:
         try:
             text = extract_text_from_file(path)
             if text:

@@ -4,7 +4,8 @@ import streamlit as st
 
 from src.ingestion import extract_text_from_multiple, merge_texts
 from src.preprocessing import clean_text, normalize_urdu
-from src.safe_text_utils import is_empty_text, get_word_count, truncate_for_qa
+from src.qa_context import build_qa_context
+from src.safe_text_utils import is_empty_text, get_word_count
 from src.summarizer import summarize_text_urdu, answer_question
 
 # ── Page config ──────────────────────────────────────────────────────────────
@@ -16,9 +17,13 @@ st.set_page_config(
 )
 
 # ── RTL CSS ───────────────────────────────────────────────────────────────────
+# Styling is applied by CSS selectors, so model output and user questions are
+# rendered with plain st.markdown (HTML escaped) instead of being injected into
+# raw <div> tags with unsafe_allow_html. Only this static style block is HTML.
 st.markdown("""
 <style>
-.urdu-text {
+[data-testid="stChatMessage"] [data-testid="stMarkdownContainer"],
+.st-key-urdu_summary [data-testid="stMarkdownContainer"] {
     direction: rtl;
     text-align: right;
     font-size: 16px;
@@ -60,17 +65,7 @@ with st.sidebar:
                     temp_paths.append((uf.name, tmp.name))
 
             with st.spinner("متن نکالا جا رہا ہے... (تصویری صفحات کے لیے OCR استعمال ہو سکتا ہے)"):
-                path_map = {name: path for name, path in temp_paths}
-                extracted, errors = extract_text_from_multiple(list(path_map.values()))
-
-                renamed = {}
-                for orig_name, tmp_path in temp_paths:
-                    for key in extracted:
-                        if tmp_path.endswith(key) or key in tmp_path:
-                            renamed[orig_name] = extracted[key]
-                            break
-                if not renamed:
-                    renamed = extracted
+                renamed, errors = extract_text_from_multiple(temp_paths)
 
             if errors:
                 for fname, err in errors.items():
@@ -147,10 +142,8 @@ with tab1:
     st.subheader("📝 دستاویز کا خلاصہ")
 
     if st.session_state.summary:
-        st.markdown(
-            f'<div class="urdu-text">{st.session_state.summary}</div>',
-            unsafe_allow_html=True
-        )
+        with st.container(key="urdu_summary"):
+            st.markdown(st.session_state.summary)
         if st.button("🔄 دوبارہ بنائیں"):
             st.session_state.summary = ""
             st.rerun()
@@ -158,7 +151,13 @@ with tab1:
         if st.button("✨ خلاصہ بنائیں", use_container_width=True):
             with st.spinner("خلاصہ تیار ہو رہا ہے... (یہ 30-60 سیکنڈ لے سکتا ہے)"):
                 try:
-                    summary = summarize_text_urdu(st.session_state.document_text)
+                    result = summarize_text_urdu(st.session_state.document_text)
+                    summary = result.summary
+                    if result.failed_chunks:
+                        summary += (
+                            f"\n\n---\n⚠️ {result.total_chunks} میں سے {result.failed_chunks} "
+                            "حصوں کا خلاصہ نہیں بن سکا، اس لیے یہ خلاصہ نامکمل ہو سکتا ہے۔"
+                        )
                     st.session_state.summary = summary
                     st.rerun()
                 except Exception as e:
@@ -170,32 +169,25 @@ with tab2:
 
     for msg in st.session_state.chat_history:
         with st.chat_message(msg["role"]):
-            st.markdown(
-                f'<div class="urdu-text">{msg["content"]}</div>',
-                unsafe_allow_html=True
-            )
+            st.markdown(msg["content"])
 
     query = st.chat_input("اپنا سوال یہاں لکھیں...")
 
     if query:
         st.session_state.chat_history.append({"role": "user", "content": query})
         with st.chat_message("user"):
-            st.markdown(
-                f'<div class="urdu-text">{query}</div>',
-                unsafe_allow_html=True
-            )
+            st.markdown(query)
 
         with st.chat_message("assistant"):
             with st.spinner("جواب تلاش کیا جا رہا ہے..."):
                 try:
-                    context = truncate_for_qa(st.session_state.document_text, max_words=3000)
-                    answer = answer_question(context, query)
+                    # Whole document for short files; best-matching chunks
+                    # from anywhere in the document for long ones.
+                    qa = build_qa_context(st.session_state.document_text, query)
+                    answer = answer_question(qa.text, query, is_excerpt=qa.mode == "retrieval")
                 except Exception as e:
                     answer = f"❌ جواب حاصل کرنے میں خرابی: {e}"
-            st.markdown(
-                f'<div class="urdu-text">{answer}</div>',
-                unsafe_allow_html=True
-            )
+            st.markdown(answer)
 
         st.session_state.chat_history.append({"role": "assistant", "content": answer})
 

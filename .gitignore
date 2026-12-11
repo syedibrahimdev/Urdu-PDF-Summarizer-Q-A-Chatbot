@@ -6,3 +6,5 @@ __pycache__/
 temp_uploaded.pdf
 .DS_Store
 venv/
+.idea/
+.pytest_cache/

@@ -29,14 +29,3 @@ def split_text_into_chunks(text: str, max_words: int = 1500) -> List[str]:
         chunk = " ".join(words[i : i + max_words])
         chunks.append(chunk)
     return chunks
-
-
-def truncate_for_qa(text: str, max_words: int = 3000) -> str:
-    """
-    Truncate text to max_words for Q&A context.
-    Gemini handles large contexts but we keep it focused.
-    """
-    words = text.split()
-    if len(words) <= max_words:
-        return text
-    return " ".join(words[:max_words])
