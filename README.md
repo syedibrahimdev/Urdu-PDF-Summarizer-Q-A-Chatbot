@@ -23,7 +23,7 @@ Most AI tools fail at Urdu — they either transliterate badly or ignore the lan
 - Extract and clean the Urdu text properly (preserving RTL characters)
 - Automatically run **OCR on scanned/image-based pages** using Tesseract (Urdu + English)
 - Generate a **structured, topic-wise Urdu summary** using Google Gemini
-- Let you **ask questions in Urdu** and get answers grounded in the document
+- Let you **ask questions in Urdu** and get answers grounded in the whole document, not just its first pages
 
 Built for students, researchers, and professionals who work with Urdu content.
 
@@ -37,9 +37,9 @@ Built for students, researchers, and professionals who work with Urdu content.
 | 🔍 Smart OCR Fallback | Automatically detects image-based pages and runs Tesseract OCR (urd+eng) |
 | 🧹 Urdu Text Normalization | Cleans unicode artifacts, extra spaces, broken line breaks |
 | 📝 Structured Summarization | Chunk-based summarization merged into topic-wise headings |
-| ❓ Document Q&A (Chat) | Chat-style Q&A with history — answers grounded in the uploaded PDF only |
+| ❓ Document Q&A (Chat) | Chat-style Q&A — short documents are sent in full; long ones use BM25 retrieval over Urdu-normalized chunks from every uploaded PDF |
 | 📂 Multi-PDF Support | Upload multiple PDFs at once — merged and processed together |
-| ↔️ RTL Text Rendering | Proper right-to-left display for Urdu text in UI |
+| ↔️ RTL Text Rendering | Right-to-left display via CSS; model output is rendered as escaped Markdown, never raw HTML |
 | ⚡ Streamlit UI | Simple, tabbed interface — no technical knowledge needed |
 
 ---
@@ -68,6 +68,8 @@ Built for students, researchers, and professionals who work with Urdu content.
 │   preprocessing.py   │  ← Cleans hyphenation, extra whitespace
 
 │   safe_text_utils.py │  ← Validates text, splits into chunks
+
+│   qa_context.py      │  ← Picks Q&A context: full text or BM25-ranked chunks
 
 └────────┬─────────────┘
 
@@ -167,9 +169,42 @@ Urdu-PDF-Summarizer-Q-A-Chatbot/
 
 ├── preprocessing.py    # Text cleaning & Urdu normalization
 
-├── safe_text_utils.py  # Empty text validation, chunking, truncation
+├── safe_text_utils.py  # Empty text validation, chunking
+
+├── qa_context.py       # Q&A context selection (full text or BM25 retrieval)
 
 └── summarizer.py       # Gemini API: summarize + Q&A
+
+---
+
+## 🔎 How Q&A finds the answer
+
+Earlier versions sent only the **first 3,000 words** to Gemini, so questions about later pages, or about any PDF after the first, were answered "not in the document". Now:
+
+- **Documents up to 15,000 words** are sent in full.
+- **Longer documents** are split into 400-word chunks (50-word overlap) per PDF, ranked with **BM25** against the question, and the best chunks (up to 4,000 words) are sent in document order, labelled with their source file.
+- Search text is normalized for Urdu: Arabic/Urdu letter variants (ي/ی, ك/ک, ه/ہ) are unified, diacritics removed, and common function and question words ignored.
+
+Sending a whole 100-page PDF with every question would cost hundreds of thousands of tokens per question and quickly hit free-tier rate limits, which is why long documents use retrieval. Limits are configurable with `QA_FULL_CONTEXT_MAX_WORDS`, `QA_RETRIEVAL_MAX_WORDS`, `QA_CHUNK_WORDS` and `QA_CHUNK_OVERLAP_WORDS`.
+
+### Measuring it on your own PDFs
+
+`eval/context_hit_rate.py` checks, for each question, whether the answer is actually inside the context sent to the model, comparing the old first-3,000-words context with the new one. It needs no API key:
+
+```bash
+python eval/context_hit_rate.py --pdf my.pdf --questions eval/questions.csv
+```
+
+Write `questions.csv` like `eval/questions_template.csv`: each row is a question plus a few words copied exactly from the PDF that answer it. Include questions whose answers are near the end of the document.
+
+### Tests
+
+```bash
+pip install -r requirements-dev.txt
+pytest
+```
+
+The tests run without an API key (Gemini calls are stubbed). They cover answers beyond the first 3,000 words and in a second PDF, Urdu letter normalization, retry and partial-failure handling in summarization, paragraph preservation, and that model output is never rendered as raw HTML.
 
 ---
 

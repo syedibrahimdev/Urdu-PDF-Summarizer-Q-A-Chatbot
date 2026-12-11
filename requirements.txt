@@ -1,7 +1,8 @@
-streamlit
-google-genai
-pdfplumber
-clean-text
-python-dotenv
-pytesseract
-pdf2image
+streamlit==1.68.0
+google-genai==3.9.0
+pdfplumber==0.11.11
+clean-text==0.7.1
+python-dotenv==1.2.4
+pytesseract==0.3.13
+pdf2image==1.17.1
+rank-bm25==0.2.2

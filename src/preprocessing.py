@@ -21,7 +21,7 @@ def normalize_urdu(text: str) -> str:
     - Fix unicode (ligatures, zero-width chars, etc.)
     - Preserve RTL characters (to_ascii=False)
     - Remove URLs and emails
-    - Collapse repeated whitespace
+    - Collapse repeated spaces while keeping line and paragraph breaks
     """
     text = clean(
         text,
@@ -33,5 +33,8 @@ def normalize_urdu(text: str) -> str:
         no_urls=True,
         no_emails=True,
     )
-    text = re.sub(r"\s{2,}", " ", text)
+    # Previously r"\s{2,}" also matched "\n\n" and flattened every paragraph
+    # into one line. Only collapse horizontal whitespace here.
+    text = re.sub(r"[ \t]{2,}", " ", text)
+    text = re.sub(r"\n{3,}", "\n\n", text)
     return text.strip()
